@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CassaShop — Distributed E-Commerce Tracker</title>
+    <meta name="description" content="Distributed E-Commerce User Profile and Activity Tracker powered by Apache Cassandra" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ═══ NAVBAR ════════════════════════════════════════════════ -->
+<nav class="navbar" id="navbar">
+    <div class="nav-brand">
+        <span class="brand-icon">⚡</span>
+        <span class="brand-name">CassaShop</span>
+        <span class="brand-tag">Powered by Cassandra</span>
+    </div>
+    <div class="nav-links" id="navLinks">
+        <a href="#" class="nav-link active" data-page="home" id="nav-home">Home</a>
+        <a href="#" class="nav-link" data-page="products" id="nav-products">Products</a>
+        <a href="#" class="nav-link" data-page="orders" id="nav-orders">Orders</a>
+        <a href="#" class="nav-link" data-page="activity" id="nav-activity">Timeline</a>
+        <a href="#" class="nav-link" data-page="recommendations" id="nav-recommendations">For You</a>
+    </div>
+    <div class="nav-actions">
+        <div class="user-chip" id="userChip" style="display:none">
+            <span class="user-avatar" id="navAvatar">A</span>
+            <span id="navUserName">User</span>
+        </div>
+        <button class="btn btn-ghost" id="btnLogout" style="display:none" onclick="logout()">Logout</button>
+        <button class="btn btn-primary" id="btnOpenAuth" onclick="showAuthModal()">Sign In</button>
+    </div>
+</nav>
+
+<!-- ═══ AUTH MODAL ════════════════════════════════════════════ -->
+<div class="modal-overlay" id="authModal">
+    <div class="modal-card">
+        <button class="modal-close" onclick="hideAuthModal()">✕</button>
+        <div class="auth-tabs">
+            <button class="auth-tab active" id="tabLogin" onclick="switchTab('login')">Sign In</button>
+            <button class="auth-tab" id="tabRegister" onclick="switchTab('register')">Register</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="loginForm" onsubmit="handleLogin(event)">
+            <div class="input-group">
+                <label>Email</label>
+                <input type="email" id="loginEmail" placeholder="alice@example.com" required />
+            </div>
+            <div class="input-group">
+                <label>Password</label>
+                <input type="password" id="loginPassword" placeholder="••••••••" required />
+            </div>
+            <div class="demo-hint">
+                🔑 Demo: <strong>aarav@demo.com</strong> / <strong>Demo@1234</strong>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="registerForm" style="display:none" onsubmit="handleRegister(event)">
+            <div class="input-row">
+                <div class="input-group">
+                    <label>Full Name</label>
+                    <input type="text" id="regName" placeholder="Aarav Sharma" required />
+                </div>
+                <div class="input-group">
+                    <label>Phone</label>
+                    <input type="tel" id="regPhone" placeholder="9876543210" required />
+                </div>
+            </div>
+            <div class="input-group">
+                <label>Email</label>
+                <input type="email" id="regEmail" placeholder="you@example.com" required />
+            </div>
+            <div class="input-group">
+                <label>Address</label>
+                <input type="text" id="regAddress" placeholder="123 Main St, City" required />
+            </div>
+            <div class="input-group">
+                <label>Password</label>
+                <input type="password" id="regPassword" placeholder="Min 6 characters" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+        </form>
+
+        <div id="authMessage" class="auth-message"></div>
+    </div>
+</div>
+
+<!-- ═══ TOAST NOTIFICATION ════════════════════════════════════ -->
+<div class="toast" id="toast"></div>
+
+<!-- ═══ PAGE: HOME (HERO) ═════════════════════════════════════ -->
+<section class="page active" id="page-home">
+    <!-- Hero Section -->
+    <div class="hero-section">
+        <div class="hero-content">
+            <div class="hero-badge">
+                <span class="pulse-dot"></span>
+                Apache Cassandra — Real-Time Data
+            </div>
+            <h1 class="hero-title">
+                High-Scale E-Commerce<br />
+                <span class="gradient-text">Built for Billions</span>
+            </h1>
+            <p class="hero-subtitle">
+                Experience a distributed database architecture that handles
+                <strong>millions of writes per second</strong> with zero downtime.
+                Built with Apache Cassandra — the database chosen by Netflix, Instagram, and Apple.
+            </p>
+            <div class="hero-actions">
+                <button class="btn btn-primary btn-lg" onclick="showAuthModal()">
+                    🚀 Get Started
+                </button>
+                <button class="btn btn-ghost btn-lg" onclick="navigateTo('products')">
+                    📦 Browse Products
+                </button>
+            </div>
+        </div>
+        <div class="hero-visual">
+            <div class="cassandra-card">
+                <div class="card-header">
+                    <span class="status-dot green"></span>
+                    <span>Cassandra Cluster</span>
+                </div>
+                <div class="node-grid">
+                    <div class="db-node active" id="node1">Node 1<br/><small>DC1</small></div>
+                    <div class="db-node active" id="node2">Node 2<br/><small>DC1</small></div>
+                    <div class="db-node active" id="node3">Node 3<br/><small>DC2</small></div>
+                </div>
+                <div class="stat-row">
+                    <div class="stat-chip">RF = 3</div>
+                    <div class="stat-chip">QUORUM ✓</div>
+                    <div class="stat-chip">AP System</div>
+                </div>
+                <div class="write-meter" id="writeMeter">
+                    <div class="write-bar" id="writeBar"></div>
+                    <span id="writeCount">0 writes/sec</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Feature Cards -->
+    <div class="features-section">
+        <h2 class="section-title">Why Apache Cassandra?</h2>
+        <div class="features-grid">
+            <div class="feature-card">
+                <div class="feature-icon">⚡</div>
+                <h3>Write-Optimized</h3>
+                <p>LSM-tree storage writes to RAM first. No random disk I/O. Handles millions of writes/sec seamlessly.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🌐</div>
+                <h3>No Single Point of Failure</h3>
+                <p>With Replication Factor=3, your data survives even if one node fails. True fault tolerance.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">📈</div>
+                <h3>Linear Scalability</h3>
+                <p>Add nodes to the cluster → throughput scales linearly. No re-sharding, no downtime.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🕒</div>
+                <h3>Time-Series Champion</h3>
+                <p>Clustering keys keep data sorted on disk. "Recently viewed" = reading N sequential rows. Sub-ms latency.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🎛️</div>
+                <h3>Tunable Consistency</h3>
+                <p>Choose ONE (fastest), QUORUM (balanced), or ALL (strongest) per query based on your needs.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🔢</div>
+                <h3>Atomic Counters</h3>
+                <p>Native COUNTER type for tracking views, clicks, and popularity — safe under massive concurrency.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- DB Stats Dashboard -->
+    <div class="db-concepts-section">
+        <h2 class="section-title">CAP Theorem & Cassandra</h2>
+        <div class="cap-grid">
+            <div class="cap-card selected">
+                <div class="cap-letter">C</div>
+                <div>Consistency</div>
+                <div class="cap-note">Tunable (not guaranteed by default)</div>
+            </div>
+            <div class="cap-card highlighted">
+                <div class="cap-letter green-text">A</div>
+                <div>Availability</div>
+                <div class="cap-note">✅ Always responds, even during partition</div>
+            </div>
+            <div class="cap-card highlighted">
+                <div class="cap-letter green-text">P</div>
+                <div>Partition Tolerance</div>
+                <div class="cap-note">✅ Works across network splits</div>
+            </div>
+        </div>
+        <p class="cap-description">
+            Cassandra is an <strong>AP system</strong>. In case of network partition, it chooses availability over strict consistency.
+            You can tune consistency per query: <code>ONE</code> → <code>QUORUM</code> → <code>ALL</code>.
+        </p>
+    </div>
+</section>
+
+<!-- ═══ PAGE: PRODUCTS ════════════════════════════════════════ -->
+<section class="page" id="page-products">
+    <div class="page-header">
+        <h1 class="page-title">Product Catalog</h1>
+        <p class="page-subtitle">Click any product to log a browse event (writes to Cassandra in real-time)</p>
+    </div>
+    <div class="filter-bar">
+        <button class="filter-btn active" data-cat="All" onclick="filterProducts('All', this)">All</button>
+        <button class="filter-btn" data-cat="Electronics" onclick="filterProducts('Electronics', this)">Electronics</button>
+        <button class="filter-btn" data-cat="Fashion" onclick="filterProducts('Fashion', this)">Fashion</button>
+        <button class="filter-btn" data-cat="Books" onclick="filterProducts('Books', this)">Books</button>
+        <button class="filter-btn" data-cat="Sports" onclick="filterProducts('Sports', this)">Sports</button>
+        <button class="filter-btn" data-cat="Home" onclick="filterProducts('Home', this)">Home</button>
+    </div>
+    <div class="products-grid" id="productsGrid">
+        <!-- Populated by JS -->
+        <div class="loading-spinner">Loading products...</div>
+    </div>
+</section>
+
+<!-- ═══ PAGE: ORDERS ══════════════════════════════════════════ -->
+<section class="page" id="page-orders">
+    <div class="page-header">
+        <h1 class="page-title">Order Management</h1>
+        <p class="page-subtitle">Denormalized storage — no JOINs, all order data in one row</p>
+    </div>
+
+    <!-- Cart Section -->
+    <div class="orders-layout">
+        <div class="cart-panel">
+            <h3 class="panel-title">🛒 Your Cart</h3>
+            <div id="cartItems">
+                <div class="empty-state">Cart is empty. Browse products to add items.</div>
+            </div>
+            <div class="cart-footer" id="cartFooter" style="display:none">
+                <div class="cart-total" id="cartTotal">Total: ₹0</div>
+                <button class="btn btn-primary btn-full" onclick="placeOrder()">
+                    Place Order →
+                </button>
+            </div>
+        </div>
+
+        <div class="orders-panel">
+            <h3 class="panel-title">📦 Order History</h3>
+            <div id="orderHistory">
+                <div class="empty-state">No orders yet.</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ═══ PAGE: ACTIVITY TIMELINE ═══════════════════════════════ -->
+<section class="page" id="page-activity">
+    <div class="page-header">
+        <h1 class="page-title">Activity Timeline</h1>
+        <p class="page-subtitle">
+            Real-time unified stream — stored in <code>activity_log</code> table, sorted by <code>timestamp DESC</code>
+        </p>
+    </div>
+    <div class="timeline-container">
+        <div class="timeline-controls">
+            <button class="btn btn-ghost btn-sm" onclick="loadActivity()">🔄 Refresh</button>
+            <span class="timeline-info" id="timelineInfo"></span>
+        </div>
+        <div class="timeline" id="activityTimeline">
+            <div class="empty-state">No activity yet. Browse some products!</div>
+        </div>
+    </div>
+</section>
+
+<!-- ═══ PAGE: RECOMMENDATIONS ════════════════════════════════ -->
+<section class="page" id="page-recommendations">
+    <div class="page-header">
+        <h1 class="page-title">For You</h1>
+        <p class="page-subtitle">
+            Powered by Cassandra COUNTER table — no ML needed, just smart partition scans
+        </p>
+    </div>
+
+    <div id="recentlyViewed" class="recs-section">
+        <h3 class="section-label">👁️ Recently Viewed</h3>
+        <div class="recs-grid" id="recentlyViewedGrid">
+            <div class="empty-state">Browse products to see history.</div>
+        </div>
+    </div>
+
+    <div id="recommendationsSection" class="recs-section">
+        <h3 class="section-label" id="recsLabel">⭐ Recommended For You</h3>
+        <div class="recs-grid" id="recommendationsGrid">
+            <div class="empty-state">Loading recommendations...</div>
+        </div>
+    </div>
+
+    <div class="recs-section">
+        <h3 class="section-label">🔥 Trending</h3>
+        <div class="recs-grid" id="trendingGrid">
+            <div class="empty-state">Loading...</div>
+        </div>
+    </div>
+</section>
+
+<!-- ═══ PRODUCT DETAIL MODAL ══════════════════════════════════ -->
+<div class="modal-overlay" id="productModal">
+    <div class="modal-card product-detail-card">
+        <button class="modal-close" onclick="hideProductModal()">✕</button>
+        <div id="productModalContent"></div>
+    </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
