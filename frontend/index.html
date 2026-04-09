@@ -25,6 +25,7 @@
         <a href="#" class="nav-link" data-page="orders" id="nav-orders">Orders</a>
         <a href="#" class="nav-link" data-page="activity" id="nav-activity">Timeline</a>
         <a href="#" class="nav-link" data-page="recommendations" id="nav-recommendations">For You</a>
+        <a href="#" class="nav-link nav-link-analytics" data-page="analytics" id="nav-analytics">📊 Analytics</a>
     </div>
     <div class="nav-actions">
         <div class="user-chip" id="userChip" style="display:none">
@@ -318,6 +319,179 @@
         <div id="productModalContent"></div>
     </div>
 </div>
+
+<!-- ═══ PAGE: BIG DATA ANALYTICS ══════════════════════════════ -->
+<section class="page" id="page-analytics">
+    <div class="page-header">
+        <h1 class="page-title">📊 Big Data Analytics</h1>
+        <p class="page-subtitle">
+            Real-time cluster metrics — <code>Apache Cassandra</code> distributed, fault-tolerant, write-optimized big data engine
+        </p>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="analytics-kpi-row" id="analyticsKpiRow">
+        <div class="kpi-card">
+            <div class="kpi-icon">⚡</div>
+            <div class="kpi-value" id="kpiWrites">—</div>
+            <div class="kpi-label">Writes / Second</div>
+            <div class="kpi-sub">ConsistencyLevel.ONE</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-icon">📡</div>
+            <div class="kpi-value" id="kpiEvents">—</div>
+            <div class="kpi-label">Total Events</div>
+            <div class="kpi-sub">activity_log rows</div>
+        </div>
+        <div class="kpi-card kpi-card-green">
+            <div class="kpi-icon">🌐</div>
+            <div class="kpi-value" id="kpiNodes">3 / 3</div>
+            <div class="kpi-label">Nodes Online</div>
+            <div class="kpi-sub">RF=3, QUORUM ready</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-icon">💾</div>
+            <div class="kpi-value" id="kpiLatency">—</div>
+            <div class="kpi-label">Write Latency</div>
+            <div class="kpi-sub">MemTable → RAM first</div>
+        </div>
+    </div>
+
+    <!-- Throughput Chart + Cluster Info -->
+    <div class="analytics-twin">
+
+        <!-- LEFT: Live Throughput Chart -->
+        <div class="analytics-panel">
+            <div class="analytics-panel-hdr">
+                <div>
+                    <div class="analytics-panel-title">⚡ Live Write Throughput</div>
+                    <div class="analytics-panel-sub">Last 60 seconds in 5-second buckets</div>
+                </div>
+                <div class="live-badge"><span class="pulse-dot"></span> LIVE</div>
+            </div>
+            <div class="throughput-chart" id="throughputChart"></div>
+            <div class="throughput-legend">
+                <span class="tp-stat" id="tpCurrent">— current</span>
+                <span class="tp-stat tp-peak" id="tpPeak">— peak</span>
+                <span class="tp-stat tp-avg" id="tpAvg">— avg</span>
+            </div>
+            <div class="cassandra-insight">
+                💡 <strong>Why so fast?</strong> Writes hit in-memory <em>MemTable</em> first.
+                <em>CommitLog</em> = sequential disk write (no random I/O).
+                No row locks — threads write simultaneously. <em>ConsistencyLevel.ONE</em>
+                means only 1 of 3 replicas must acknowledge.
+            </div>
+        </div>
+
+        <!-- RIGHT: Cluster Health Panel -->
+        <div class="analytics-panel cluster-panel">
+            <div class="analytics-panel-hdr">
+                <div class="analytics-panel-title">🌐 Cluster Health</div>
+            </div>
+
+            <!-- Node Ring Diagram -->
+            <div class="node-ring" id="nodeRing">
+                <div class="ring-orbit">
+                    <div class="ring-node rn1">N1<small>DC1</small></div>
+                    <div class="ring-node rn2">N2<small>DC1</small></div>
+                    <div class="ring-node rn3">N3<small>DC2</small></div>
+                </div>
+                <div class="ring-center">Token<br>Ring</div>
+            </div>
+
+            <!-- Cluster Stats Table -->
+            <div class="cluster-stats">
+                <div class="cluster-row"><span class="ck">Keyspace</span><span class="cv accent">ecommerce</span></div>
+                <div class="cluster-row"><span class="ck">Replication</span><span class="cv">RF = 3 nodes</span></div>
+                <div class="cluster-row"><span class="ck">Consistency</span><span class="cv">ONE → QUORUM</span></div>
+                <div class="cluster-row"><span class="ck">CAP Position</span><span class="cv cv-green">AP System</span></div>
+                <div class="cluster-row"><span class="ck">Data Model</span><span class="cv">Wide-Row / Denorm</span></div>
+                <div class="cluster-row"><span class="ck">MemTable</span><span class="cv" id="cvMemtable">—</span></div>
+                <div class="cluster-row"><span class="ck">SSTables</span><span class="cv" id="cvSstable">—</span></div>
+                <div class="cluster-row"><span class="ck">Compaction</span><span class="cv" id="cvCompaction">—</span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Stats Banner -->
+    <div class="analytics-summary-bar" id="analyticsSummaryBar">
+        <div class="summary-stat">
+            <div class="summary-val" id="sumProducts">—</div>
+            <div class="summary-lbl">Products</div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-stat">
+            <div class="summary-val" id="sumUsers">—</div>
+            <div class="summary-lbl">Users</div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-stat">
+            <div class="summary-val" id="sumOrders">—</div>
+            <div class="summary-lbl">Orders</div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-stat">
+            <div class="summary-val" id="sumRevenue">—</div>
+            <div class="summary-lbl">Revenue (₹)</div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-stat">
+            <div class="summary-val" id="sumTopCat">—</div>
+            <div class="summary-lbl">Top Category</div>
+        </div>
+    </div>
+
+    <!-- Activity Heatmap -->
+    <div class="analytics-panel heatmap-outer">
+        <div class="analytics-panel-hdr">
+            <div>
+                <div class="analytics-panel-title">🌡️ Activity Heatmap</div>
+                <div class="analytics-panel-sub">
+                    Events per category × hour — <code>events_by_hour</code> table
+                    (partition key: <code>(category, hour_bucket)</code>)
+                </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadHeatmap()" id="heatmapRefreshBtn">🔄 Refresh</button>
+        </div>
+        <div class="heatmap-wrap">
+            <div class="heatmap-ylabel">
+                <div></div>
+                <div>Electronics</div>
+                <div>Fashion</div>
+                <div>Books</div>
+                <div>Sports</div>
+                <div>Home</div>
+            </div>
+            <div class="heatmap-body">
+                <div class="heatmap-hours-row" id="heatmapHoursRow"></div>
+                <div class="heatmap-grid" id="heatmapGrid"></div>
+            </div>
+        </div>
+        <div class="heatmap-legend">
+            <span>Low</span>
+            <div class="heatmap-legend-bar"></div>
+            <span>High</span>
+        </div>
+    </div>
+
+    <!-- Leaderboard -->
+    <div class="analytics-panel leaderboard-outer">
+        <div class="analytics-panel-hdr">
+            <div>
+                <div class="analytics-panel-title">🏆 Product Leaderboard</div>
+                <div class="analytics-panel-sub">
+                    Top products by views — Cassandra <code>COUNTER</code> table
+                    (atomic, lock-free, CRDT-based)
+                </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadLeaderboard()">🔄 Refresh</button>
+        </div>
+        <div class="leaderboard-list" id="leaderboardList">
+            <div class="loading-spinner">Loading leaderboard...</div>
+        </div>
+    </div>
+
+</section>
 
 <script src="script.js"></script>
 </body>

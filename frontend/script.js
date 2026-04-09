@@ -42,6 +42,8 @@ function navigateTo(page) {
     if (page === 'orders')          { loadCart(); loadOrders(); }
     if (page === 'activity')        loadActivity();
     if (page === 'recommendations') loadRecommendationPage();
+    if (page === 'analytics')       loadAnalytics();
+    else if (typeof stopThroughputPolling === 'function') stopThroughputPolling();
 }
 
 // Attach click handlers to nav links
@@ -710,3 +712,275 @@ setTimeout(() => {
 
 // Load products in background for faster first render
 setTimeout(loadProducts, 500);
+
+
+// ═══════════════════════════════════════════════════════════════
+// BIG DATA ANALYTICS DASHBOARD
+// ═══════════════════════════════════════════════════════════════
+
+let analyticsPollingInterval = null;
+let analyticsLoaded          = false;
+
+/**
+ * Entry point — called when user navigates to the Analytics page.
+ * Starts live polling, loads heatmap and leaderboard in parallel.
+ */
+async function loadAnalytics() {
+    if (!analyticsLoaded) {
+        analyticsLoaded = true;
+        loadSummary();
+        loadHeatmap();
+        loadLeaderboard();
+    }
+    startThroughputPolling();
+}
+
+// ─── THROUGHPUT POLLER ────────────────────────────────────────
+
+function startThroughputPolling() {
+    if (analyticsPollingInterval) return;
+    fetchThroughput();   // immediate first call
+    analyticsPollingInterval = setInterval(fetchThroughput, 2500);
+}
+
+function stopThroughputPolling() {
+    clearInterval(analyticsPollingInterval);
+    analyticsPollingInterval = null;
+}
+
+// Stop the poller when user leaves analytics page (handled in navigateTo directly)
+
+async function fetchThroughput() {
+    try {
+        const res  = await fetch(`${API_BASE}/analytics/throughput`);
+        const data = await res.json();
+        renderThroughputChart(data);
+    } catch (_) {
+        // silently skip if backend not up
+    }
+}
+
+/**
+ * Renders the live bar chart from 12 time-bucket data points.
+ * Each bar height is proportional to the write rate in that 5-second window.
+ * The highest bar is highlighted in warning color.
+ */
+function renderThroughputChart(data) {
+    const chart  = document.getElementById('throughputChart');
+    if (!chart) return;
+
+    const buckets = data.buckets || [];
+    const maxRate = Math.max(...buckets.map(b => b.rate), 1);
+    const peakIdx = buckets.reduce((mi, b, i, arr) => b.rate > arr[mi].rate ? i : mi, 0);
+
+    chart.innerHTML = buckets.map((b, i) => {
+        const heightPct = Math.max(3, (b.rate / maxRate) * 100);
+        const isPeak    = i === peakIdx;
+        // Color gradient: low = primary, high = warning
+        const t   = b.rate / maxRate;
+        const col = isPeak
+            ? 'rgba(255,209,102,0.9)'
+            : `rgba(${Math.round(108 + t * 147)}, ${Math.round(99 + t * 110)}, ${Math.round(255 - t * 200)}, 0.85)`;
+
+        return `<div class="tp-bar ${isPeak ? 'peak' : ''}"
+                     style="height:${heightPct}%; background:${col};"
+                     title="${b.label}: ${b.rate.toLocaleString()} writes/s"></div>`;
+    }).join('');
+
+    // Update legend chips
+    const cur = document.getElementById('tpCurrent');
+    const pk  = document.getElementById('tpPeak');
+    const av  = document.getElementById('tpAvg');
+    if (cur) cur.textContent = `⚡ ${data.current_writes_per_sec.toLocaleString()} / sec`;
+    if (pk)  pk.textContent  = `🔺 ${data.peak_writes_per_sec.toLocaleString()} peak`;
+    if (av)  av.textContent  = `〰 ${data.avg_writes_per_sec.toLocaleString()} avg`;
+
+    // Update KPI card
+    animateCounter('kpiWrites', data.current_writes_per_sec);
+    const latEl = document.getElementById('kpiLatency');
+    if (latEl) latEl.textContent = `${data.latency_ms} ms`;
+
+    // Update cluster detail cells
+    const mem = document.getElementById('cvMemtable');
+    const sst = document.getElementById('cvSstable');
+    const cmp = document.getElementById('cvCompaction');
+    if (mem) mem.textContent = `${data.lsm_memtable_mb} MB`;
+    if (sst) sst.textContent = `${data.sstable_count} files`;
+    if (cmp) cmp.textContent = data.compaction_pending === 0
+        ? '✅ idle'
+        : `${data.compaction_pending} pending`;
+}
+
+// ─── SUMMARY STATS ────────────────────────────────────────────
+
+async function loadSummary() {
+    try {
+        const res  = await fetch(`${API_BASE}/analytics/summary`);
+        const data = await res.json();
+
+        animateCounter('kpiEvents',   data.total_events,   true);
+        animateCounter('sumProducts', data.total_products);
+        animateCounter('sumUsers',    data.total_users);
+        animateCounter('sumOrders',   data.total_orders);
+
+        const revEl = document.getElementById('sumRevenue');
+        if (revEl) revEl.textContent = `₹${formatPrice(data.total_revenue)}`;
+
+        const catEl = document.getElementById('sumTopCat');
+        if (catEl) catEl.textContent = data.top_category;
+
+    } catch (_) { /* backend may not be running in dev */ }
+}
+
+// ─── HEATMAP ──────────────────────────────────────────────────
+
+/**
+ * Fetches activity heatmap data and renders a category × hour grid.
+ * Cell color intensity reflects event density for that (category, hour).
+ * Demonstrates time-bucket partitioning concept visually.
+ */
+async function loadHeatmap() {
+    const grid     = document.getElementById('heatmapGrid');
+    const hoursRow = document.getElementById('heatmapHoursRow');
+    const btn      = document.getElementById('heatmapRefreshBtn');
+    if (!grid) return;
+
+    if (btn) { btn.textContent = '⏳'; btn.disabled = true; }
+
+    try {
+        const res  = await fetch(`${API_BASE}/analytics/heatmap`);
+        const data = await res.json();
+
+        // Render hour labels
+        if (hoursRow) {
+            hoursRow.innerHTML = Array.from({length: 24}, (_, h) =>
+                `<div class="heatmap-hour-label">${h}</div>`
+            ).join('');
+        }
+
+        // Find global max for normalisation
+        const allCounts = data.heatmap.flatMap(r => r.hours.map(h => h.count));
+        const maxCount  = Math.max(...allCounts, 1);
+
+        grid.innerHTML = data.heatmap.map(row => {
+            const cells = row.hours.map(h => {
+                const t   = h.count / maxCount;          // 0→1 intensity
+                const col = heatColor(t);
+                const tip = `${row.category} @ ${h.hour}:00 — ${h.count.toLocaleString()} events`;
+                return `<div class="heatmap-cell" style="background:${col}" title="${tip}"></div>`;
+            }).join('');
+            return `<div class="heatmap-row">${cells}</div>`;
+        }).join('');
+
+    } catch (_) {
+        if (grid) grid.innerHTML = '<div class="empty-state">Backend offline — showing demo data</div>';
+    } finally {
+        if (btn) { btn.textContent = '🔄 Refresh'; btn.disabled = false; }
+    }
+}
+
+/**
+ * Maps intensity 0→1 to a heat-map color.
+ * Cold (low) = deep purple → warm (mid) = teal → hot (high) = orange-red.
+ */
+function heatColor(t) {
+    if (t < 0.001) return 'rgba(255,255,255,0.04)';
+    if (t < 0.25)  return `rgba(108, 99, 255, ${0.1 + t * 0.8})`;
+    if (t < 0.55)  return `rgba(0, 212, 180, ${0.25 + t * 0.6})`;
+    if (t < 0.80)  return `rgba(255, 209, 102, ${0.4 + t * 0.5})`;
+    return             `rgba(255, 77, 109, ${0.5 + t * 0.5})`;
+}
+
+// ─── LEADERBOARD ──────────────────────────────────────────────
+
+/**
+ * Fetches top-10 products by view count and renders an animated
+ * bar leaderboard. Demonstrates Cassandra COUNTER table concept.
+ */
+async function loadLeaderboard() {
+    const list = document.getElementById('leaderboardList');
+    if (!list) return;
+
+    list.innerHTML = '<div class="loading-spinner">Querying Cassandra COUNTER table...</div>';
+
+    try {
+        const res  = await fetch(`${API_BASE}/analytics/leaderboard`);
+        const data = await res.json();
+
+        const items = data.leaderboard || [];
+        if (!items.length) {
+            list.innerHTML = '<div class="empty-state">No data yet. Simulate writes first.</div>';
+            return;
+        }
+
+        const maxViews = items[0].view_count || 1;
+
+        const rankClass  = (i) => i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
+        const rankEmoji  = (i) => i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '';
+
+        list.innerHTML = items.map((p, i) => {
+            const barPct = Math.round((p.view_count / maxViews) * 100);
+            const emoji  = rankEmoji(i) || (CATEGORY_EMOJI[p.category] || '📦');
+            return `
+                <div class="lb-item" style="animation-delay:${i * 0.04}s">
+                    <div class="lb-rank ${rankClass(i)}">#${i + 1}</div>
+                    <div class="lb-emoji">${emoji}</div>
+                    <div class="lb-info">
+                        <div class="lb-name" title="${p.product_name}">${p.product_name}</div>
+                        <div class="lb-bar-wrap">
+                            <div class="lb-bar" style="width:0%" data-target="${barPct}"></div>
+                        </div>
+                    </div>
+                    <div class="lb-count">${p.view_count.toLocaleString()} views</div>
+                </div>
+            `;
+        }).join('');
+
+        // Animate bars after render
+        requestAnimationFrame(() => {
+            list.querySelectorAll('.lb-bar').forEach(bar => {
+                const target = bar.dataset.target;
+                setTimeout(() => { bar.style.width = target + '%'; }, 50);
+            });
+        });
+
+    } catch (_) {
+        list.innerHTML = '<div class="empty-state">❌ Could not load leaderboard.</div>';
+    }
+}
+
+// ─── ANIMATED COUNTER ─────────────────────────────────────────
+
+/**
+ * Smoothly animates a number from its current displayed value to a new target.
+ * Creates a satisfying "counting up" effect for KPI cards.
+ */
+function animateCounter(elId, target, abbreviate = false) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+
+    const current = parseInt(el.textContent.replace(/[^0-9]/g, '')) || 0;
+    const diff    = target - current;
+    const steps   = 30;
+    const step    = diff / steps;
+    let   count   = current;
+    let   i       = 0;
+
+    clearInterval(el._counterInterval);
+    el._counterInterval = setInterval(() => {
+        count += step;
+        i++;
+        const val = Math.round(count);
+        el.textContent = abbreviate ? abbreviateNum(val) : val.toLocaleString();
+        if (i >= steps) {
+            clearInterval(el._counterInterval);
+            el.textContent = abbreviate ? abbreviateNum(target) : target.toLocaleString();
+        }
+    }, 16);
+}
+
+function abbreviateNum(n) {
+    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000)     return (n / 1_000).toFixed(1) + 'K';
+    return n.toLocaleString();
+}

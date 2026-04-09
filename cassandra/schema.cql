@@ -163,3 +163,136 @@ CREATE TABLE IF NOT EXISTS products (
 --   QUORUM = 2 nodes must agree (tolerates 1 node failure)
 --   ONE = any 1 node responds (tolerates 2 node failures for reads)
 -- ============================================================
+
+
+-- ============================================================
+-- BIG DATA EXTENSIONS
+-- ============================================================
+-- The following tables demonstrate advanced Cassandra data
+-- modelling patterns used in production big data systems.
+-- ============================================================
+
+-- ============================================================
+-- TABLE 8: events_by_hour  (TIME-BUCKET PARTITIONING)
+--
+-- WHY THIS PATTERN?
+--   If we stored events by user_id, counting events per category
+--   per hour would require scanning EVERY user partition — O(N).
+--
+--   Instead, we partition by (category, hour_bucket):
+--     → All Electronics events at 9 PM live in ONE partition.
+--     → A global "events this hour" query = a single partition read.
+--     → This is the canonical Cassandra big-data aggregation pattern.
+--
+--   Partition Key : (category, hour_bucket) — spreads across token ring
+--   Clustering Key: event_time DESC, user_id  — newest events first
+-- ============================================================
+CREATE TABLE IF NOT EXISTS events_by_hour (
+    category     TEXT,
+    hour_bucket  TIMESTAMP,    -- Truncated to nearest hour: '2024-03-15 14:00:00+0000'
+    event_time   TIMESTAMP,
+    user_id      UUID,
+    event_type   TEXT,         -- 'view', 'add_to_cart', 'purchase'
+    product_id   UUID,
+    product_name TEXT,
+    price        DECIMAL,
+    PRIMARY KEY ((category, hour_bucket), event_time, user_id)
+) WITH CLUSTERING ORDER BY (event_time DESC, user_id ASC)
+  AND comment = 'Time-bucket partitioned event stream. Core Big Data Cassandra pattern. '
+              'Enables O(1) global aggregates per category per hour.';
+
+-- ============================================================
+-- TABLE 9: user_session_stats  (TTL — TIME TO LIVE)
+--
+-- KEY CASSANDRA BIG DATA FEATURE: TTL (Time To Live)
+--   - Every row automatically expires and is deleted by Cassandra.
+--   - No application-level cleanup jobs needed!
+--   - default_time_to_live = 86400 → sessions expire after 24 hours.
+--   - In production: use TTL for session tokens, rate-limit counters,
+--     temporary caches, rolling time windows, etc.
+--   - Cassandra uses "tombstones" internally to mark deleted rows,
+--     then removes them during compaction.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS user_session_stats (
+    user_id       UUID PRIMARY KEY,
+    session_start TIMESTAMP,
+    last_active   TIMESTAMP,
+    pages_viewed  INT,
+    device_type   TEXT,        -- 'mobile', 'desktop', 'tablet'
+    geo_region    TEXT,        -- e.g., 'IN-MH', 'US-CA'
+    referrer      TEXT
+) WITH default_time_to_live = 86400   -- 24 hours → auto-expires, no DELETE needed
+  AND comment = 'TTL-based session tracking. Cassandra auto-deletes after 24h — '
+              'no cleanup job needed. Tombstones → compaction.';
+
+-- ============================================================
+-- TABLE 10: product_sales_counter  (COUNTER TABLE)
+--
+-- KEY CASSANDRA BIG DATA FEATURE: COUNTER COLUMNS
+--   - COUNTER is a special Cassandra column type.
+--   - Supports: UPDATE t SET total_views = total_views + 1
+--   - Implemented as a CRDT (Conflict-free Replicated Data Type):
+--       * Thread-safe without locks
+--       * Safe under massive concurrent writes from many nodes
+--       * Each replica tracks its own delta, merged on read
+--   - RULES:
+--       * Cannot mix COUNTER + regular columns (separate table)
+--       * Must UPDATE (not INSERT) to increment
+--       * All non-PK columns must be COUNTER type
+--   - USE CASES: page views, cart adds, purchases, API rate limits
+-- ============================================================
+CREATE TABLE IF NOT EXISTS product_sales_counter (
+    category    TEXT,
+    product_id  UUID,
+    total_views COUNTER,   -- Atomic view count
+    total_carts COUNTER,   -- Atomic add-to-cart count
+    total_sales COUNTER,   -- Atomic purchase count
+    PRIMARY KEY (category, product_id)
+) WITH comment = 'Atomic COUNTER table — lock-free, safe under millions of concurrent writes. '
+              'CRDT-based: each replica tracks delta, merged on read (eventual consistency).';
+
+-- ============================================================
+-- TABLE 11: global_event_counter  (CLUSTER-WIDE COUNTERS)
+--
+-- Singleton COUNTER rows for total cluster-wide metrics.
+-- Demonstrates using COUNTER for global aggregates — a common
+-- pattern to avoid expensive COUNT(*) full-ring scans in production.
+--
+-- Write pattern:
+--   UPDATE global_event_counter SET total_count = total_count + 1
+--   WHERE metric_name = 'total_product_views';
+-- ============================================================
+CREATE TABLE IF NOT EXISTS global_event_counter (
+    metric_name TEXT PRIMARY KEY,
+    total_count COUNTER
+) WITH comment = 'Cluster-wide COUNTER metrics. Avoids slow COUNT(*) full scans. '
+              'Metrics: total_product_views, total_cart_adds, total_purchases, total_orders.';
+
+-- Pre-define metric rows (conceptual — COUNTERs cannot be INSERTed, only UPDATEd)
+-- In application code:
+--   UPDATE global_event_counter SET total_count = total_count + 1
+--   WHERE metric_name = 'total_product_views';
+--   WHERE metric_name = 'total_cart_adds';
+--   WHERE metric_name = 'total_purchases';
+
+-- ============================================================
+-- COMPACTION STRATEGY NOTES (Big Data Production Tuning):
+--
+-- SizeTieredCompactionStrategy (STCS) — default:
+--   Best for: write-heavy workloads (our activity_log table)
+--   Merges SSTables of similar size → reduces read amplification
+--
+-- LeveledCompactionStrategy (LCS):
+--   Best for: read-heavy workloads (our products, users tables)
+--   Keeps SSTables at fixed sizes per level → better read perf
+--
+-- TimeWindowCompactionStrategy (TWCS):
+--   Best for: time-series data (our events_by_hour table)
+--   Compacts data within the same time window together
+--   → Expired TTL data is cleaned up efficiently
+--   ALTER TABLE events_by_hour WITH compaction = {
+--     'class': 'TimeWindowCompactionStrategy',
+--     'compaction_window_unit': 'HOURS',
+--     'compaction_window_size': 1
+--   };
+-- ============================================================

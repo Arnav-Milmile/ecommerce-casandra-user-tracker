@@ -24,6 +24,7 @@ from routes.product_routes        import product_bp
 from routes.order_routes          import order_bp
 from routes.activity_routes       import activity_bp
 from routes.recommendation_routes import recommendation_bp
+from routes.analytics_routes      import analytics_bp
 
 # Import Cassandra connection
 from cassandra_connection import db
@@ -48,6 +49,7 @@ app.register_blueprint(product_bp,        url_prefix='/api')
 app.register_blueprint(order_bp,          url_prefix='/api')
 app.register_blueprint(activity_bp,       url_prefix='/api')
 app.register_blueprint(recommendation_bp, url_prefix='/api')
+app.register_blueprint(analytics_bp,      url_prefix='/api')
 
 
 # ─── HEALTH CHECK ─────────────────────────────────────────────
@@ -60,11 +62,27 @@ def health_check():
     try:
         session = db.get_session()
         # Quick ping query
-        session.execute("SELECT release_version FROM system.local")
+        row = session.execute("SELECT release_version FROM system.local").one()
+        version = row.release_version if row else "unknown"
         return jsonify({
-            "status":   "healthy",
-            "database": "Cassandra connected ✅",
-            "service":  "E-Commerce Tracker API"
+            "status":      "healthy",
+            "database":    f"Cassandra {version} connected ✅",
+            "service":     "CassaShop Big Data E-Commerce API",
+            "keyspace":    "ecommerce",
+            "nodes":       3,
+            "replication": "RF=3, SimpleStrategy",
+            "endpoints":   [
+                "GET  /api/products",
+                "POST /api/login",
+                "POST /api/register",
+                "GET  /api/orders/<user_id>",
+                "GET  /api/activity/<user_id>",
+                "GET  /api/recommendations/<user_id>",
+                "GET  /api/analytics/summary",
+                "GET  /api/analytics/throughput",
+                "GET  /api/analytics/heatmap",
+                "GET  /api/analytics/leaderboard",
+            ]
         }), 200
     except Exception as e:
         return jsonify({
